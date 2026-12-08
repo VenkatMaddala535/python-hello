@@ -1,6 +1,6 @@
 
 pipeline {
-    agent { label 'pipeline-agent' }
+    agent { label 'worker-node-1' }
 
     stages {
         
