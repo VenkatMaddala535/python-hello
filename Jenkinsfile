@@ -53,7 +53,7 @@ pipeline {
                     sh '''
                         set +x
 
-                        BAO_ADDR="https://openbao-0.openbao-headless.openbao-ns.svc.cluster.local:8200"
+                        BAO_ADDR="https://10.99.4.242:8200"
 
                         LOGIN_RESPONSE=$(curl -sS --cacert /etc/openbao/ca.crt \
                             --request POST \
