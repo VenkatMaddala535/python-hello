@@ -33,13 +33,53 @@ pipeline {
             }
         }
 
+        // stage('SonarQube Analysis') {
+        //     steps {
+        //         withSonarQubeEnv('SonarQube') {
+        //             script {
+        //                 def scannerHome = tool 'SonarScanner'
+        //                 sh "${scannerHome}/bin/sonar-scanner"
+        //             }
+        //         }
+        //     }
+        // }
+
         stage('SonarQube Analysis') {
             steps {
-                withSonarQubeEnv('SonarQube') {
-                    script {
-                        def scannerHome = tool 'SonarScanner'
-                        sh "${scannerHome}/bin/sonar-scanner"
-                    }
+                withCredentials([
+                    string(credentialsId: 'openbao-role-id', variable: 'BAO_ROLE_ID'),
+                    string(credentialsId: 'openbao-secret-id', variable: 'BAO_SECRET_ID')
+                ]) {
+                    sh '''
+                        set +x
+
+                        BAO_ADDR="https://openbao-0.openbao-headless.openbao-ns.svc.cluster.local:8200"
+
+                        LOGIN_RESPONSE=$(curl -sS --cacert /etc/openbao/ca.crt \
+                            --request POST \
+                            --data "{\"role_id\":\"$BAO_ROLE_ID\",\"secret_id\":\"$BAO_SECRET_ID\"}" \
+                            "$BAO_ADDR/v1/auth/approle/login")
+
+                        BAO_TOKEN=$(echo "$LOGIN_RESPONSE" | jq -r '.auth.client_token')
+
+                        SECRET_RESPONSE=$(curl -sS --cacert /etc/openbao/ca.crt \
+                            -H "X-Vault-Token: $BAO_TOKEN" \
+                            "$BAO_ADDR/v1/kv/data/sonarqube")
+
+                        SONAR_URL=$(echo "$SECRET_RESPONSE" | jq -r '.data.data.url')
+                        SONAR_TOKEN=$(echo "$SECRET_RESPONSE" | jq -r '.data.data.token')
+
+                        test -n "$SONAR_URL"
+                        test -n "$SONAR_TOKEN"
+
+                        export SONAR_HOST_URL="$SONAR_URL"
+                        export SONAR_TOKEN="$SONAR_TOKEN"
+
+                        echo "SonarQube credentials retrieved from OpenBao."
+                        sonar-scanner \
+                            -Dsonar.host.url="$SONAR_HOST_URL" \
+                            -Dsonar.token="$SONAR_TOKEN"
+                    '''
                 }
             }
         }
