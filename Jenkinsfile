@@ -46,40 +46,80 @@ pipeline {
 
         stage('SonarQube Analysis') {
             steps {
-                withCredentials([
-                    string(credentialsId: 'openbao-role-id', variable: 'BAO_ROLE_ID'),
-                    string(credentialsId: 'openbao-secret-id', variable: 'BAO_SECRET_ID')
-                ]) {
-                    sh '''
-                        set +x
+                script {
+                    def scannerHome = tool 'SonarScanner'
 
-                        BAO_ADDR="https://10.99.4.242:8200"
+                    withCredentials([
+                        string(
+                            credentialsId: 'sonarqube-role-id',
+                            variable: 'BAO_ROLE_ID'
+                        ),
+                        string(
+                            credentialsId: 'sonarqube-secret-id',
+                            variable: 'BAO_SECRET_ID'
+                        )
+                    ]) {
+                        withEnv(["SONAR_SCANNER_HOME=${scannerHome}"]) {
+                            sh '''
+                                set +x
+                                set -e
 
-                        LOGIN_RESPONSE=$(curl -sS --cacert /etc/openbao/ca.crt \
-                            --request POST \
-                            --data "{\"role_id\":\"$BAO_ROLE_ID\",\"secret_id\":\"$BAO_SECRET_ID\"}" \
-                            "$BAO_ADDR/v1/auth/approle/login")
+                                BAO_HOST="openbao-0.openbao-headless.openbao-ns.svc.cluster.local"
+                                BAO_ADDR="https://${BAO_HOST}:8200"
+                                BAO_CA="/etc/openbao/ca.crt"
 
-                        BAO_TOKEN=$(echo "$LOGIN_RESPONSE" | jq -r '.auth.client_token')
+                                echo "Authenticating with OpenBao..."
 
-                        SECRET_RESPONSE=$(curl -sS --cacert /etc/openbao/ca.crt \
-                            -H "X-Vault-Token: $BAO_TOKEN" \
-                            "$BAO_ADDR/v1/kv/data/sonarqube")
+                                LOGIN_RESPONSE=$(curl -fsS \
+                                    --cacert "$BAO_CA" \
+                                    --resolve "${BAO_HOST}:8200:10.99.4.242" \
+                                    -X POST \
+                                    -H "Content-Type: application/json" \
+                                    -d "{\\"role_id\\":\\"${BAO_ROLE_ID}\\",\\"secret_id\\":\\"${BAO_SECRET_ID}\\"}" \
+                                    "${BAO_ADDR}/v1/auth/approle/login")
 
-                        SONAR_URL=$(echo "$SECRET_RESPONSE" | jq -r '.data.data.url')
-                        SONAR_TOKEN=$(echo "$SECRET_RESPONSE" | jq -r '.data.data.token')
+                                BAO_TOKEN=$(printf '%s' "$LOGIN_RESPONSE" |
+                                    jq -er '.auth.client_token')
 
-                        test -n "$SONAR_URL"
-                        test -n "$SONAR_TOKEN"
+                                if [ -z "$BAO_TOKEN" ]; then
+                                    echo "ERROR: OpenBao authentication failed."
+                                    exit 1
+                                fi
 
-                        export SONAR_HOST_URL="$SONAR_URL"
-                        export SONAR_TOKEN="$SONAR_TOKEN"
+                                echo "OpenBao authentication successful."
+                                echo "Retrieving SonarQube configuration..."
 
-                        echo "SonarQube credentials retrieved from OpenBao."
-                        sonar-scanner \
-                            -Dsonar.host.url="$SONAR_HOST_URL" \
-                            -Dsonar.token="$SONAR_TOKEN"
-                    '''
+                                SECRET_RESPONSE=$(curl -fsS \
+                                    --cacert "$BAO_CA" \
+                                    --resolve "${BAO_HOST}:8200:10.99.4.242" \
+                                    -H "X-Vault-Token: ${BAO_TOKEN}" \
+                                    "${BAO_ADDR}/v1/kv/data/sonarqube")
+
+                                SONAR_URL=$(printf '%s' "$SECRET_RESPONSE" |
+                                    jq -er '.data.data.url')
+
+                                SONAR_TOKEN=$(printf '%s' "$SECRET_RESPONSE" |
+                                    jq -er '.data.data.token')
+
+                                if [ -z "$SONAR_URL" ] || [ -z "$SONAR_TOKEN" ]; then
+                                    echo "ERROR: SonarQube URL or token is missing in OpenBao."
+                                    exit 1
+                                fi
+
+                                echo "SonarQube configuration retrieved successfully."
+                                echo "Starting SonarQube analysis..."
+
+                                "$SONAR_SCANNER_HOME/bin/sonar-scanner" \
+                                    -Dsonar.host.url="$SONAR_URL" \
+                                    -Dsonar.token="$SONAR_TOKEN" \
+                                    -Dsonar.python.coverage.reportPaths=coverage.xml
+
+                                echo "SonarQube analysis completed."
+
+                                unset BAO_TOKEN SONAR_TOKEN BAO_SECRET_ID BAO_ROLE_ID
+                            '''
+                        }
+                    }
                 }
             }
         }
