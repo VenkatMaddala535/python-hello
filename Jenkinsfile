@@ -15,7 +15,10 @@ pipeline {
 
         stage('Test') {
             steps {
-                sh '.venv/bin/python -m pytest'
+                sh '''
+                    mkdir -p reports
+                    .venv/bin/python -m pytest --junitxml=reports/junit.xml
+                '''
             }
             post {
                 always {
@@ -30,16 +33,16 @@ pipeline {
             }
         }
 
-        // stage('SonarQube Analysis') {
-        //     steps {
-        //         withSonarQubeEnv('SonarQube') {
-        //             script {
-        //                 def scannerHome = tool 'SonarScanner'
-        //                 sh "${scannerHome}/bin/sonar-scanner"
-        //             }
-        //         }
-        //     }
-        // }
+        stage('SonarQube Analysis') {
+            steps {
+                withSonarQubeEnv('SonarQube') {
+                    script {
+                        def scannerHome = tool 'SonarScanner'
+                        sh "${scannerHome}/bin/sonar-scanner"
+                    }
+                }
+            }
+        }
 
         // stage('Build and save artifact') {
         //     steps {
