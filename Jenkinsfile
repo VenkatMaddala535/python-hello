@@ -49,7 +49,7 @@ pipeline {
                     sh '''
                         echo "Checking Vault connectivity..."
 
-                        curl --silent --show-error \
+                        curl --fail --silent --show-error \
                             --connect-timeout 5 \
                             "$VAULT_ADDR/v1/sys/health" \
                             -o /dev/null
@@ -69,25 +69,19 @@ pipeline {
                         )
                     ]) {
 
-                        writeJSON file: 'approle-login.json', json: [
-                            role_id: env.ROLE_ID,
-                            secret_id: env.SECRET_ID
-                        ]
-
                         def loginResponse = sh(
                             script: '''
                                 set +x
 
+                                printf '{"role_id":"%s","secret_id":"%s"}' "$ROLE_ID" "$SECRET_ID" |
                                 curl --silent --show-error \
                                     --request POST \
                                     --header "Content-Type: application/json" \
-                                    --data @approle-login.json \
+                                    --data @- \
                                     "$VAULT_ADDR/v1/auth/approle/login"
                             ''',
                             returnStdout: true
                         ).trim()
-
-                        sh 'rm -f approle-login.json'
 
                         def login = readJSON text: loginResponse
 
@@ -107,8 +101,9 @@ pipeline {
                                 script: '''
                                     set +x
 
+                                    printf 'X-Vault-Token: %s\\n' "$VAULT_TOKEN" |
                                     curl --fail --silent --show-error \
-                                        --header "X-Vault-Token: $VAULT_TOKEN" \
+                                        --header @- \
                                         "$VAULT_ADDR/v1/kv/data/sonarqube"
                                 ''',
                                 returnStdout: true
@@ -141,8 +136,6 @@ pipeline {
                                     echo "Starting SonarQube analysis..."
 
                                     sonar-scanner \
-                                        -Dsonar.host.url="$SONAR_HOST_URL" \
-                                        -Dsonar.token="$SONAR_TOKEN" \
                                         -Dsonar.python.coverage.reportPaths=coverage.xml
 
                                     echo "SonarQube analysis completed"
@@ -157,7 +150,6 @@ pipeline {
 
     post {
         always {
-            sh 'rm -f approle-login.json'
             echo 'Pipeline execution completed'
         }
     }
