@@ -6,6 +6,7 @@ pipeline {
 
     environment {
         VAULT_ADDR = 'http://vault-active.vault.svc.cluster.local:8200'
+        VAULT_IP   = '10.103.20.141'
     }
 
     stages {
@@ -43,13 +44,32 @@ pipeline {
 
         stage('SonarQube Analysis') {
             steps {
-                withCredentials([
-                    string(credentialsId: 'vault-role-id', variable: 'ROLE_ID'),
-                    string(credentialsId: 'vault-secret', variable: 'SECRET_ID')
-                ]) {
-                    script {
+                script {
 
-                        // Authenticate with HashiCorp Vault
+                    // Step 1: Check Vault DNS and connectivity
+                    sh '''
+                        echo "Checking Vault DNS..."
+
+                        getent hosts vault-active.vault.svc.cluster.local || true
+
+                        echo "Checking Vault ClusterIP..."
+
+                        curl -v --connect-timeout 5 \
+                            http://10.103.20.141:8200/v1/sys/health
+                    '''
+
+                    // Step 2: Authenticate using Jenkins credentials
+                    withCredentials([
+                        string(
+                            credentialsId: 'vault-role-id',
+                            variable: 'ROLE_ID'
+                        ),
+                        string(
+                            credentialsId: 'vault-secret',
+                            variable: 'SECRET_ID'
+                        )
+                    ]) {
+
                         writeJSON file: 'approle-login.json', json: [
                             role_id: env.ROLE_ID,
                             secret_id: env.SECRET_ID
@@ -58,6 +78,7 @@ pipeline {
                         def loginResponse = sh(
                             script: '''
                                 set +x
+
                                 curl --fail --silent --show-error \
                                     --request POST \
                                     --header "Content-Type: application/json" \
@@ -77,14 +98,15 @@ pipeline {
 
                         echo 'Vault authentication successful'
 
+                        // Step 3: Retrieve SonarQube credentials
                         withEnv([
                             "VAULT_TOKEN=${login.auth.client_token}"
                         ]) {
 
-                            // Retrieve SonarQube credentials
                             def secretResponse = sh(
                                 script: '''
                                     set +x
+
                                     curl --fail --silent --show-error \
                                         --header "X-Vault-Token: $VAULT_TOKEN" \
                                         "$VAULT_ADDR/v1/kv/data/sonarqube"
@@ -101,7 +123,7 @@ pipeline {
 
                             echo 'SonarQube credentials retrieved successfully'
 
-                            // Jenkins SonarScanner installation
+                            // Step 4: Run SonarScanner
                             def scannerHome = tool 'SonarScanner'
 
                             withEnv([
@@ -116,7 +138,7 @@ pipeline {
                                     echo "Checking SonarScanner..."
                                     sonar-scanner --version
 
-                                    echo "Running SonarQube analysis..."
+                                    echo "Starting SonarQube analysis..."
 
                                     sonar-scanner \
                                         -Dsonar.host.url="$SONAR_HOST_URL" \
