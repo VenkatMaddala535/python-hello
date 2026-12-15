@@ -80,11 +80,6 @@ pipeline {
                             script: '''
                                 set +x
 
-                                // curl --fail --silent --show-error \
-                                //     --request POST \
-                                //     --header "Content-Type: application/json" \
-                                //     --data @approle-login.json \
-                                //     "$VAULT_ADDR/v1/auth/approle/login"
 
                                 curl --silent --show-error \
                                     --request POST \
