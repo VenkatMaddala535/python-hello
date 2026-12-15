@@ -5,7 +5,8 @@ pipeline {
     }
 
     environment {
-        VAULT_ADDR = 'http://vault-active.vault.svc.cluster.local:8200'
+        //VAULT_ADDR = 'http://vault-active.vault.svc.cluster.local:8200'
+        VAULT_ADDR = 'http://10.103.20.141:8200'
         VAULT_IP   = '10.103.20.141'
     }
 
