@@ -5,9 +5,7 @@ pipeline {
     }
 
     environment {
-        //VAULT_ADDR = 'http://vault-active.vault.svc.cluster.local:8200'
         VAULT_ADDR = 'http://10.103.20.141:8200'
-        VAULT_IP   = '10.103.20.141'
     }
 
     stages {
@@ -47,19 +45,19 @@ pipeline {
             steps {
                 script {
 
-                    // Step 1: Check Vault DNS and connectivity
+                    // Vault connectivity check
                     sh '''
-                        echo "Checking Vault DNS..."
+                        echo "Checking Vault connectivity..."
 
-                        getent hosts vault-active.vault.svc.cluster.local || true
+                        curl --silent --show-error \
+                            --connect-timeout 5 \
+                            "$VAULT_ADDR/v1/sys/health" \
+                            -o /dev/null
 
-                        echo "Checking Vault ClusterIP..."
-
-                        curl -v --connect-timeout 5 \
-                            http://10.103.20.141:8200/v1/sys/health
+                        echo "Vault connectivity successful"
                     '''
 
-                    // Step 2: Authenticate using Jenkins credentials
+                    // Authenticate using Jenkins AppRole credentials
                     withCredentials([
                         string(
                             credentialsId: 'vault-role-id',
@@ -80,7 +78,6 @@ pipeline {
                             script: '''
                                 set +x
 
-
                                 curl --silent --show-error \
                                     --request POST \
                                     --header "Content-Type: application/json" \
@@ -95,12 +92,13 @@ pipeline {
                         def login = readJSON text: loginResponse
 
                         if (!login.auth?.client_token) {
+                            echo "Vault error: ${login.errors ?: 'Unknown authentication error'}"
                             error('Vault AppRole authentication failed')
                         }
 
-                        echo 'Vault authentication successful'
+                        echo 'Vault AppRole authentication successful'
 
-                        // Step 3: Retrieve SonarQube credentials
+                        // Retrieve SonarQube credentials
                         withEnv([
                             "VAULT_TOKEN=${login.auth.client_token}"
                         ]) {
@@ -125,7 +123,7 @@ pipeline {
 
                             echo 'SonarQube credentials retrieved successfully'
 
-                            // Step 4: Run SonarScanner
+                            // Configure SonarScanner
                             def scannerHome = tool 'SonarScanner'
 
                             withEnv([
